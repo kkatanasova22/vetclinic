@@ -79,7 +79,7 @@ public class AppointmentsController : Controller
         return View(new Appointment { AppointmentDate = DateTime.Now.AddHours(1), Status = "Confirmed" });
     }
 
-    // Записваме часа и прикачените файлове; при невалиден файл махаме незавършения час.
+    // Записваме часа и прикачените файлове; базата се потвърждава само след успешно прикачване.
     [HttpPost]
     [ValidateAntiForgeryToken]
     [RequestSizeLimit(60_000_000)]
@@ -102,12 +102,13 @@ public class AppointmentsController : Controller
             return View(appointment);
         }
 
-        _context.Appointments.Add(appointment);
-        await _context.SaveChangesAsync();
-
         var savedFiles = new List<ClinicFile>();
+        await using var transaction = await _context.Database.BeginTransactionAsync(cancellationToken);
         try
         {
+            _context.Appointments.Add(appointment);
+            await _context.SaveChangesAsync(cancellationToken);
+
             var userId = User.FindFirstValue(ClaimTypes.NameIdentifier)!;
             foreach (var upload in files ?? [])
             {
@@ -116,21 +117,34 @@ public class AppointmentsController : Controller
                 _context.ClinicFiles.Add(file);
             }
 
-            await _context.SaveChangesAsync();
+            await _context.SaveChangesAsync(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
         }
         catch (InvalidDataException exception)
         {
+            await transaction.RollbackAsync(CancellationToken.None);
             await _fileStorage.DeleteStoredFilesAsync(savedFiles);
             foreach (var file in savedFiles)
             {
                 _context.Entry(file).State = EntityState.Detached;
             }
 
-            _context.Entry(appointment).State = EntityState.Deleted;
-            await _context.SaveChangesAsync();
+            _context.Entry(appointment).State = EntityState.Detached;
             ModelState.AddModelError("Files", exception.Message);
             await LoadFormOptionsAsync(appointment.PetId, appointment.VeterinarianId, appointment.Status);
             return View(appointment);
+        }
+        catch
+        {
+            await transaction.RollbackAsync(CancellationToken.None);
+            await _fileStorage.DeleteStoredFilesAsync(savedFiles);
+            foreach (var file in savedFiles)
+            {
+                _context.Entry(file).State = EntityState.Detached;
+            }
+
+            _context.Entry(appointment).State = EntityState.Detached;
+            throw;
         }
 
         TempData["Success"] = "Appointment scheduled.";

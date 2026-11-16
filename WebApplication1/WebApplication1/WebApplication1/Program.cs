@@ -1,7 +1,9 @@
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.EntityFrameworkCore;
 using WebApplication1.Data;
+using WebApplication1.Middleware;
 using WebApplication1.Models;
 using WebApplication1.Services;
 
@@ -57,9 +59,29 @@ await using (var scope = app.Services.CreateAsyncScope())
     await SeedData.InitializeAsync(services, app.Environment.IsDevelopment(), app.Configuration);
 }
 
+// Keep detailed exception information out of HTTP responses in every environment.
+app.UseExceptionHandler(errorApp =>
+{
+    errorApp.Run(async context =>
+    {
+        var exceptionFeature = context.Features.Get<IExceptionHandlerPathFeature>();
+        context.Items["ErrorRequestId"] = context.TraceIdentifier;
+        if (exceptionFeature?.Error is not null)
+        {
+            app.Logger.LogError(exceptionFeature.Error, "Request failed with an unhandled exception. RequestId: {RequestId}",
+                context.TraceIdentifier);
+        }
+
+        context.Response.Redirect("/Errors/500", permanent: false, preserveMethod: true);
+        context.Response.StatusCode = StatusCodes.Status500InternalServerError;
+        await context.Response.CompleteAsync();
+    });
+});
+app.UseStatusCodePagesWithReExecute("/Errors/{0}");
+app.UseMiddleware<ExceptionFileLoggingMiddleware>();
+
 if (!app.Environment.IsDevelopment())
 {
-    app.UseExceptionHandler("/Account/Error");
     app.UseHsts();
     app.UseHttpsRedirection();
 }
