@@ -1,8 +1,9 @@
 using System.Text.Json;
+using Microsoft.AspNetCore.Mvc;
 
 namespace WebApplication1.Middleware;
 
-/// <summary>Logs unhandled request exceptions to the application logger and a daily JSON-lines file.</summary>
+/// <summary>Записва необработените грешки в дневника и във файл за текущия ден.</summary>
 public sealed class ExceptionFileLoggingMiddleware
 {
     private static readonly SemaphoreSlim FileLock = new(1, 1);
@@ -60,8 +61,22 @@ public sealed class ExceptionFileLoggingMiddleware
             }
             catch (Exception loggingException)
             {
-                // A failed file write must never hide the original application exception.
+                // Грешка при запис не трябва да скрива първоначалната грешка.
                 _logger.LogError(loggingException, "Could not write the unhandled exception to the error log file.");
+            }
+
+            if (context.Request.Path.StartsWithSegments("/api", StringComparison.OrdinalIgnoreCase)
+                && !context.Response.HasStarted)
+            {
+                context.Response.Clear();
+                context.Response.StatusCode = StatusCodes.Status500InternalServerError;
+                await context.Response.WriteAsJsonAsync(new ProblemDetails
+                {
+                    Status = StatusCodes.Status500InternalServerError,
+                    Title = "An internal server error occurred.",
+                    Detail = $"Use request ID {context.TraceIdentifier} when contacting support."
+                }, context.RequestAborted);
+                return;
             }
 
             throw;

@@ -6,7 +6,7 @@
     <p class="display-1 fw-bold text-danger">500</p>
     <h1 class="h2">Something went wrong</h1>
     <p class="text-muted">The request could not be completed. The error has been logged. Please try again later.</p>
-    @if (Context.Items["ErrorRequestId"] is string requestId)
+    @if (ViewData["RequestId"] is string requestId)
     {
         <p class="small text-muted">Reference: <code>@requestId</code></p>
     }

@@ -1,11 +1,12 @@
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.DataProtection;
-using Microsoft.AspNetCore.Diagnostics;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using WebApplication1.Data;
 using WebApplication1.Middleware;
 using WebApplication1.Models;
 using WebApplication1.Services;
+using WebApplication1.Services.Reports;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -14,6 +15,9 @@ builder.Logging.AddConsole();
 
 builder.Services.AddControllersWithViews();
 builder.Services.AddScoped<FileStorageService>();
+builder.Services.AddScoped<IReportRepository, EfReportRepository>();
+builder.Services.AddScoped<IReportService, ReportService>();
+builder.Services.AddAntiforgery(options => options.HeaderName = "X-CSRF-TOKEN");
 var databaseProvider = builder.Configuration["Database:Provider"];
 var databaseConnection = builder.Configuration.GetConnectionString("VetClinic");
 builder.Services.AddDbContext<VetClinicDbContext>(options =>
@@ -46,6 +50,28 @@ builder.Services.ConfigureApplicationCookie(options =>
 {
     options.LoginPath = "/Account/Login";
     options.AccessDeniedPath = "/Account/AccessDenied";
+    options.Events.OnRedirectToLogin = context =>
+    {
+        if (context.Request.Path.StartsWithSegments("/api"))
+        {
+            context.Response.StatusCode = StatusCodes.Status401Unauthorized;
+            return Task.CompletedTask;
+        }
+
+        context.Response.Redirect(context.RedirectUri);
+        return Task.CompletedTask;
+    };
+    options.Events.OnRedirectToAccessDenied = context =>
+    {
+        if (context.Request.Path.StartsWithSegments("/api"))
+        {
+            context.Response.StatusCode = StatusCodes.Status403Forbidden;
+            return Task.CompletedTask;
+        }
+
+        context.Response.Redirect(context.RedirectUri);
+        return Task.CompletedTask;
+    };
 });
 
 var app = builder.Build();
@@ -59,24 +85,21 @@ await using (var scope = app.Services.CreateAsyncScope())
     await SeedData.InitializeAsync(services, app.Environment.IsDevelopment(), app.Configuration);
 }
 
-// Keep detailed exception information out of HTTP responses in every environment.
-app.UseExceptionHandler(errorApp =>
-{
-    errorApp.Run(async context =>
+// Грешките към сайта показват страницата 500, без да разкриват подробности.
+app.UseExceptionHandler("/Errors/500");
+app.UseWhen(
+    context => context.Request.Path.StartsWithSegments("/api", StringComparison.OrdinalIgnoreCase),
+    api => api.UseStatusCodePages(async statusContext =>
     {
-        var exceptionFeature = context.Features.Get<IExceptionHandlerPathFeature>();
-        context.Items["ErrorRequestId"] = context.TraceIdentifier;
-        if (exceptionFeature?.Error is not null)
+        var response = statusContext.HttpContext.Response;
+        var status = response.StatusCode;
+        response.ContentType = "application/problem+json";
+        await response.WriteAsJsonAsync(new ProblemDetails
         {
-            app.Logger.LogError(exceptionFeature.Error, "Request failed with an unhandled exception. RequestId: {RequestId}",
-                context.TraceIdentifier);
-        }
-
-        context.Response.Redirect("/Errors/500", permanent: false, preserveMethod: true);
-        context.Response.StatusCode = StatusCodes.Status500InternalServerError;
-        await context.Response.CompleteAsync();
-    });
-});
+            Status = status,
+            Title = status == StatusCodes.Status404NotFound ? "The requested resource was not found." : "The request could not be completed."
+        });
+    }));
 app.UseStatusCodePagesWithReExecute("/Errors/{0}");
 app.UseMiddleware<ExceptionFileLoggingMiddleware>();
 
@@ -94,6 +117,7 @@ app.UseAuthorization();
 app.MapControllerRoute(
     name: "default",
     pattern: "{controller=Dashboard}/{action=Index}/{id?}");
+app.MapControllers();
 
 // Файловете се показват само през защитен контролер, не директно от wwwroot.
 

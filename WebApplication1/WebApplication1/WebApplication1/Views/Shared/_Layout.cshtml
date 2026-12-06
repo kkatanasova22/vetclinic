@@ -80,6 +80,13 @@
                         <span>Reports</span>
                     </a>
                 }
+                @if (User.IsInRole("Admin") || User.IsInRole("Receptionist") || User.IsInRole("Veterinarian") || User.IsInRole("Client"))
+                {
+                    <a class="nav-link" href="/api-client.html">
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5.5h16v13H4zM8 9h8M8 12h8M8 15h5"/></svg>
+                        <span>API client</span>
+                    </a>
+                }
             </nav>
 
             <div class="sidebar-spacer"></div>

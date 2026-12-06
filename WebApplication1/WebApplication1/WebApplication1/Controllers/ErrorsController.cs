@@ -18,6 +18,7 @@ public sealed class ErrorsController : Controller
     public IActionResult ServerError()
     {
         Response.StatusCode = StatusCodes.Status500InternalServerError;
+        ViewData["RequestId"] = HttpContext.TraceIdentifier;
         return View("~/Views/Errors/ServerError.cshtml");
     }
 }

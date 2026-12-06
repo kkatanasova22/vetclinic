@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Appointments API client · VetClinic</title>
+  <style>
+    :root { color-scheme: light; font-family: Inter, "Segoe UI", Arial, sans-serif; color: #263546; background: #f5f7fa; }
+    body { max-width: 1050px; margin: 0 auto; padding: 32px 18px; }
+    main { padding: 24px; border: 1px solid #e5eaf0; border-radius: 14px; background: white; box-shadow: 0 8px 26px #26354612; }
+    h1 { margin: 0 0 8px; font-size: 24px; }
+    p { color: #728093; }
+    form { display: flex; gap: 10px; align-items: end; flex-wrap: wrap; margin: 22px 0; }
+    label { display: grid; gap: 6px; color: #546477; font-size: 13px; }
+    input, select, button { min-height: 38px; padding: 8px 11px; border: 1px solid #dce3eb; border-radius: 7px; background: white; font: inherit; }
+    input { min-width: min(320px, 70vw); }
+    button { border-color: #347eac; background: #347eac; color: white; cursor: pointer; font-weight: 600; }
+    button:disabled { opacity: .6; cursor: wait; }
+    .message { min-height: 22px; color: #526579; font-size: 13px; }
+    .message.error { color: #b42318; }
+    .table-wrap { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; }
+    th, td { padding: 11px 9px; border-bottom: 1px solid #edf0f4; text-align: left; font-size: 13px; }
+    th { color: #68798c; font-size: 11px; text-transform: uppercase; }
+    @media (max-width: 600px) { main { padding: 18px 13px; } form { align-items: stretch; flex-direction: column; } input, select, button { width: 100%; } }
+  </style>
+</head>
+<body>
+<main>
+  <h1>Appointments API client</h1>
+  <p>This small browser client requests appointment data as JSON from <code>/api/v1/appointments</code>.</p>
+  <form id="search-form">
+    <label>Search appointments
+      <input id="search" type="search" placeholder="Pet, diagnosis, or veterinarian">
+    </label>
+    <label>Status
+      <select id="status">
+        <option value="">All statuses</option>
+        <option>Confirmed</option>
+        <option>In progress</option>
+        <option>Completed</option>
+        <option>Cancelled</option>
+      </select>
+    </label>
+    <button id="load-button" type="submit">Load JSON data</button>
+  </form>
+  <p id="message" class="message" role="status" aria-live="polite">Choose filters and load appointments.</p>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>ID</th><th>Pet</th><th>Veterinarian</th><th>Date</th><th>Status</th></tr></thead>
+      <tbody id="appointments"></tbody>
+    </table>
+  </div>
+</main>
+<script>
+  const form = document.querySelector("#search-form");
+  const message = document.querySelector("#message");
+  const button = document.querySelector("#load-button");
+  const rows = document.querySelector("#appointments");
+
+  form.addEventListener("submit", async event => {
+    event.preventDefault();
+    button.disabled = true;
+    message.classList.remove("error");
+    message.textContent = "Loading appointments…";
+    rows.replaceChildren();
+
+    const query = new URLSearchParams({ page: "1", pageSize: "25" });
+    const search = document.querySelector("#search").value.trim();
+    const status = document.querySelector("#status").value;
+    if (search) query.set("search", search);
+    if (status) query.set("status", status);
+
+    try {
+      const response = await fetch(`/api/v1/appointments?${query}`, {
+        headers: { Accept: "application/json" },
+        credentials: "same-origin"
+      });
+      if (response.status === 401) throw new Error("Sign in to load appointments.");
+      if (response.status === 403) throw new Error("Your account cannot access these appointments.");
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.detail || result.title || "The request failed.");
+
+      for (const appointment of result.items) {
+        const row = document.createElement("tr");
+        const date = new Date(appointment.appointmentDate).toLocaleString("en-US");
+        for (const value of [appointment.id, appointment.petName, appointment.veterinarianName, date, appointment.status]) {
+          const cell = document.createElement("td");
+          cell.textContent = value ?? "";
+          row.append(cell);
+        }
+        rows.append(row);
+      }
+      message.textContent = `Showing ${result.items.length} of ${result.totalCount} appointments.`;
+      if (result.items.length === 0) message.textContent = "No appointments match these filters.";
+    } catch (error) {
+      message.classList.add("error");
+      message.textContent = error instanceof Error ? error.message : "Could not load appointments.";
+    } finally {
+      button.disabled = false;
+    }
+  });
+</script>
+</body>
+</html>
